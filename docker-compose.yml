@@ -1,0 +1,91 @@
+version: "3.9"
+
+services:
+
+  # ─────────────────────────────────────────
+  # FastAPI Application
+  # ─────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hims_app
+    restart: always
+    ports:
+      - "8000:8000"
+    depends_on:
+      redis:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    env_file:
+      - .env
+    volumes:
+      - ./logs:/app/logs        # persist logs outside container
+      - ./app:/app/app          # live reload in dev (remove in prod)
+    networks:
+      - hims_network
+
+  # ─────────────────────────────────────────
+  # Redis — Session / Conversation State
+  # Port 6393 on VM (6379 is used by another repo)
+  # ─────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: hims_redis
+    restart: always
+    ports:
+      - "6393:6379"             # 6393 = VM port | 6379 = inside container
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes  # enable persistence
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hims_network
+
+  # ─────────────────────────────────────────
+  # MySQL — Permanent Database
+  # Port 3307 on VM (in case 3306 is taken)
+  # ─────────────────────────────────────────
+  mysql:
+    image: mysql:8
+    container_name: hims_mysql
+    restart: always
+    ports:
+      - "3307:3306"             # 3307 = VM port | 3306 = inside container
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DB}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s         # give MySQL time to initialize on first run
+    networks:
+      - hims_network
+
+# ─────────────────────────────────────────
+# Volumes — persist data across restarts
+# ─────────────────────────────────────────
+volumes:
+  redis_data:
+    driver: local
+  mysql_data:
+    driver: local
+
+# ─────────────────────────────────────────
+# Network — all containers talk to each other
+# using container names as hostnames
+# ─────────────────────────────────────────
+networks:
+  hims_network:
+    driver: bridge

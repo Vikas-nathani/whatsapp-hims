@@ -1,0 +1,16 @@
+# Environment files
+.env
+
+# Python cache and compiled artifacts
+__pycache__/
+*.pyc
+
+# Test and tooling cache
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+
+# Logs
+logs/
